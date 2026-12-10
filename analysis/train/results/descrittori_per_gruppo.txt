@@ -1,0 +1,19 @@
+DESCRITTORI CON I PESI PIU' FORTI PER OGNI GRUPPO (regressione logistica)
+
+Peso standardizzato: di quanto sale il punteggio del gruppo se il descrittore sale di una
+deviazione standard. + = valori alti spingono verso il gruppo, - = lo allontanano.
+Tra descrittori molto correlati il peso si divide: vanno letti insieme.
+Tabella completa in pesi_per_gruppo.csv.
+
+0 Normale       CenterRatio +0.78,  Entropy -0.78,  Roundness +0.56,  Solidity +0.55
+1 Macrocita     Area +2.93,  CenterRatio +1.39,  Mean -1.01,  StdDev -0.73
+2 Microcita     Area -3.41,  Entropy -0.70,  Convexity -0.61,  Roundness +0.60
+3 Sferocita     CenterRatio -2.72,  Mean -1.92,  Area -0.99,  StdDev -0.78
+4 Bersaglio     CenterRatio -2.13,  Mean +1.72,  Roughness +1.46,  Area +1.07
+5 Stomatocita   StdDev +2.32,  Mean +1.02,  CenterRatio -0.85,  Skew +0.77
+6 Ovalocita     Mean -1.66,  Roundness -0.86,  Formfactor +0.71,  Skew -0.64
+7 Dacriocita    Compactness -1.65,  Roundness -1.46,  FDm2 +0.95,  Entropy +0.78
+8 Burr cell     Formfactor -2.18,  Solidity -1.38,  FDp2 -1.20,  FDdev -1.14
+9 Schistocita   Area -2.33,  Convexity +1.08,  Formfactor -1.07,  Entropy +0.88
+11 Ipocromia    Mean +3.67,  CenterRatio +2.54,  Skew -0.84,  Area +0.57
+12 Ellittocita  StdDev -1.57,  CenterRatio +1.49,  Roundness -1.18,  Skew +1.07

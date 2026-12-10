@@ -1,0 +1,78 @@
+// Step 1: splits the RGB image into the three channels and keeps only the green one
+run("Split Channels");
+selectImage("A (1).bmp (red)");
+selectImage("A (1).bmp (green)");
+selectImage("A (1).bmp (blue)");
+close;
+selectImage("A (1).bmp (red)");
+close;
+selectImage("A (1).bmp (green)");
+
+
+run("Set Measurements...", "area redirect=None decimal=2");
+run("Options...", "iterations=1 count=1 black");
+
+// Calculates the histogram peak value
+getHistogram(values, counts, 256);
+maxCount = 0;
+peakVal = 128;
+for (i = 0; i < 256; i++) {
+    if (counts[i] > maxCount) {
+        maxCount = counts[i];
+        peakVal = i;
+    }
+}
+
+origID = getImageID();
+thresh = peakVal; // sets the initial threshold value to the peak value
+
+// Sets the while loop to increment by 1 the threshold for a pixel everytime this pixel has an area greater than 10 pixels
+while (thresh < 255) {
+    selectImage(origID);
+    run("Duplicate...", "title=temp_mask"); // duplicates the image so that the segmentation process creates another image and leaves the original one untouched 
+    
+    // Step 2: Performs the segmentation with the light pixels (from thresh to 255)
+    setThreshold(thresh, 255);
+    run("Convert to Mask");
+    
+    run("Clear Results");
+    run("Analyze Particles...", "size=0-Infinity clear");
+    
+    // Calculates the maximum area of the pixels
+    maxArea = 0;
+    for (r = 0; r < nResults; r++) {
+        a = getResult("Area", r);
+        if (a > maxArea) maxArea = a;
+    }
+    
+    close(); // closes temp_mask
+    print("thresh=" + thresh + " | oggetti=" + nResults + " | maxArea=" + maxArea); // prints information
+    
+    // Step 3: If the area of the pixel is greater than 10, increments by 1 the threshold value
+    if (maxArea > 10) {
+        thresh = thresh + 1;
+    } else {
+        print("Trovata soglia finale: " + thresh);
+        break;
+    }
+}
+
+selectImage(origID);
+run("Duplicate...", "title=Final_Mask");
+setThreshold(thresh, 255);
+run("Convert to Mask");
+
+
+// Step 4: choose the area to be analyzed, crops it and counts the RBCs contained
+
+// Draws of the square to be extracted on the original image
+selectImage("A (1).bmp (green)");
+makeRectangle(86, 67, 159, 123);
+
+// Reproduces the same square on the segmented image and cuts the counting are
+selectImage("Final_Mask");
+run("Restore Selection");
+run("Duplicate...", "title=Cropped_Counting_Area");
+
+// Counts the RBCs contained in the chosen area
+run("Analyze Particles...", "display clear summarize");

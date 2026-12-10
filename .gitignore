@@ -1,0 +1,10 @@
+.DS_Store
+**/.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.jpg
+*.JPG
+Original Dataset (Chula 2021)/
+split/*/Label/

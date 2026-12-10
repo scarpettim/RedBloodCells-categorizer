@@ -1,0 +1,75 @@
+RISULTATI SUL TEST - regressione logistica
+
+Modello: analysis/train/results/modello_logistico.json (costruito sul training, applicato senza ritocchi)
+Soglia per l'ignota: 0.4
+Etichette di Chula dei gruppi 0-12 nel test: 5566; escluse: bordo 277, bastoncino 0; valutate: 5289.
+
+EFFICIENZE E PUREZZA PER GRUPPO
+
+Gruppo             etich. non tr.  unite trovate corrette ignote   segm.  ident.  totale  purezza
+0 Normale            1519       3      7    1509      680    414   99.3%   45.1%   44.8%    87.0%
+1 Macrocita           167       0      0     167      152      6  100.0%   91.0%   91.0%    58.0%
+2 Microcita           112       0      0     112       78     17  100.0%   69.6%   69.6%    35.0%
+3 Sferocita           818       0      5     813      554    100   99.4%   68.1%   67.7%    89.8%
+4 Bersaglio           654       8      7     639      255     87   97.7%   39.9%   39.0%    72.2%
+5 Stomatocita         449       0      0     449      270     83  100.0%   60.1%   60.1%    43.4%
+6 Ovalocita           502       0      1     501      346     52   99.8%   69.1%   68.9%    69.8%
+7 Dacriocita           75       0      0      75       58      4  100.0%   77.3%   77.3%    61.1%
+8 Burr cell           189       0      0     189      128     27  100.0%   67.7%   67.7%    62.4%
+9 Schistocita         224       3      6     215      152      9   96.0%   70.7%   67.9%    67.3%
+11 Ipocromia          255       7      0     248      153     37   97.3%   61.7%   60.0%    58.8%
+12 Ellittocita        283       0      0     283      176      6  100.0%   62.2%   62.2%    73.3%
+Media sui gruppi                                                   99.1%   65.2%   64.7%    64.8%
+Tutte le etichette                                                 99.1%   57.7%   57.2%
+
+segm. = trovate / etichette;  ident. = corrette / trovate;  totale = corrette / etichette;
+purezza = corrette / cellule trovate assegnate al gruppo (classe 10 compresa).
+
+CONTROLLO SULLA CLASSE 10 (non categorizzata)
+
+Etichette di classe 10 valutate: 42; non trovate o unite: 9; trovate: 33.
+Di quelle trovate, ignote: 10 (30.3%); assegnate a un gruppo: 23.
+
+CONTROLLO SULLE PROBABILITA'
+
+Probabilita' media del gruppo assegnato: assegnazioni corrette 0.69 (3002), assegnazioni sbagliate 0.58 (1356).
+Nelle assegnazioni sbagliate, probabilita' media del gruppo vero: 0.19; il gruppo vero era il secondo piu' probabile nel 65.3% dei casi.
+Cellule ignote: 852, probabilita' massima media 0.34.
+Se le assegnazioni sbagliate hanno probabilita' piu' basse di quelle corrette, il modello
+"sa quando non sa" e la soglia per l'ignota ha senso.
+
+MATRICE DI MIGRAZIONE (righe = gruppo vero, colonne = gruppo assegnato o esito)
+
+colonna                           0 Normale  1 Macrocita  2 Microcita  3 Sferocita  4 Bersaglio  5 Stomatocita  6 Ovalocita  7 Dacriocita  8 Burr cell  9 Schistocita  11 Ipocromia  12 Ellittocita  ignota  non trovata  unita
+riga                                                                                                                                                                                                                           
+0 Normale                               680           45           74           36           17            148           28             4           13              8            42               0     414            3      7
+1 Macrocita                               1          152            0            0            3              5            0             0            0              0             0               0       6            0      0
+2 Microcita                               5            0           78            4            2              0            1             0            1              3             1               0      17            0      0
+3 Sferocita                              46            2           39          554           10              0           15             0           31             16             0               0     100            0      5
+4 Bersaglio                              15           54            4            1          255            173            6             4            4             17            18               1      87            8      7
+5 Stomatocita                            11            4            0            0           36            270            3             4            1              1            36               0      83            0      0
+6 Ovalocita                               7            3            3            3            1              6          346             6            1             10             5              58      52            0      1
+7 Dacriocita                              0            0            0            1            1              0            3            58            3              4             0               1       4            0      0
+8 Burr cell                               7            0            0            8            5              0            3             0          128              6             4               1      27            0      0
+9 Schistocita                             3            0           15            9            6              0            1            10            7            152             1               2       9            3      6
+11 Ipocromia                              5            1            9            0           10             15            2             2           14              0           153               0      37            7      0
+12 Ellittocita                            0            1            0            0            1              0           85             6            2              6             0             176       6            0      0
+10 Non categorizzata (controllo)          2            0            1            1            6              5            3             1            0              3             0               1      10            1      8
+
+La stessa matrice in percentuale della riga:
+
+colonna                           0 Normale  1 Macrocita  2 Microcita  3 Sferocita  4 Bersaglio  5 Stomatocita  6 Ovalocita  7 Dacriocita  8 Burr cell  9 Schistocita  11 Ipocromia  12 Ellittocita  ignota  non trovata  unita
+riga                                                                                                                                                                                                                           
+0 Normale                              44.8          3.0          4.9          2.4          1.1            9.7          1.8           0.3          0.9            0.5           2.8             0.0    27.3          0.2    0.5
+1 Macrocita                             0.6         91.0          0.0          0.0          1.8            3.0          0.0           0.0          0.0            0.0           0.0             0.0     3.6          0.0    0.0
+2 Microcita                             4.5          0.0         69.6          3.6          1.8            0.0          0.9           0.0          0.9            2.7           0.9             0.0    15.2          0.0    0.0
+3 Sferocita                             5.6          0.2          4.8         67.7          1.2            0.0          1.8           0.0          3.8            2.0           0.0             0.0    12.2          0.0    0.6
+4 Bersaglio                             2.3          8.3          0.6          0.2         39.0           26.5          0.9           0.6          0.6            2.6           2.8             0.2    13.3          1.2    1.1
+5 Stomatocita                           2.4          0.9          0.0          0.0          8.0           60.1          0.7           0.9          0.2            0.2           8.0             0.0    18.5          0.0    0.0
+6 Ovalocita                             1.4          0.6          0.6          0.6          0.2            1.2         68.9           1.2          0.2            2.0           1.0            11.6    10.4          0.0    0.2
+7 Dacriocita                            0.0          0.0          0.0          1.3          1.3            0.0          4.0          77.3          4.0            5.3           0.0             1.3     5.3          0.0    0.0
+8 Burr cell                             3.7          0.0          0.0          4.2          2.6            0.0          1.6           0.0         67.7            3.2           2.1             0.5    14.3          0.0    0.0
+9 Schistocita                           1.3          0.0          6.7          4.0          2.7            0.0          0.4           4.5          3.1           67.9           0.4             0.9     4.0          1.3    2.7
+11 Ipocromia                            2.0          0.4          3.5          0.0          3.9            5.9          0.8           0.8          5.5            0.0          60.0             0.0    14.5          2.7    0.0
+12 Ellittocita                          0.0          0.4          0.0          0.0          0.4            0.0         30.0           2.1          0.7            2.1           0.0            62.2     2.1          0.0    0.0
+10 Non categorizzata (controllo)        4.8          0.0          2.4          2.4         14.3           11.9          7.1           2.4          0.0            7.1           0.0             2.4    23.8          2.4   19.0

@@ -1,0 +1,14 @@
+riga,0 Normale,1 Macrocita,2 Microcita,3 Sferocita,4 Bersaglio,5 Stomatocita,6 Ovalocita,7 Dacriocita,8 Burr cell,9 Schistocita,11 Ipocromia,12 Ellittocita,ignota,non trovata,unita
+0 Normale,680,45,74,36,17,148,28,4,13,8,42,0,414,3,7
+1 Macrocita,1,152,0,0,3,5,0,0,0,0,0,0,6,0,0
+2 Microcita,5,0,78,4,2,0,1,0,1,3,1,0,17,0,0
+3 Sferocita,46,2,39,554,10,0,15,0,31,16,0,0,100,0,5
+4 Bersaglio,15,54,4,1,255,173,6,4,4,17,18,1,87,8,7
+5 Stomatocita,11,4,0,0,36,270,3,4,1,1,36,0,83,0,0
+6 Ovalocita,7,3,3,3,1,6,346,6,1,10,5,58,52,0,1
+7 Dacriocita,0,0,0,1,1,0,3,58,3,4,0,1,4,0,0
+8 Burr cell,7,0,0,8,5,0,3,0,128,6,4,1,27,0,0
+9 Schistocita,3,0,15,9,6,0,1,10,7,152,1,2,9,3,6
+11 Ipocromia,5,1,9,0,10,15,2,2,14,0,153,0,37,7,0
+12 Ellittocita,0,1,0,0,1,0,85,6,2,6,0,176,6,0,0
+10 Non categorizzata (controllo),2,0,1,1,6,5,3,1,0,3,0,1,10,1,8
