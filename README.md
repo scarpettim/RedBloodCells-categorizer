@@ -1,6 +1,6 @@
 # RedBloodCells-categorizer
 
-An interpretable, end-to-end morphological analysis pipeline for automated segmentation, feature extraction, and classification of red blood cells (RBCs) from peripheral blood smear microscopy images, trained and validated on the **Chula-RBC-12** dataset.
+A morphological analysis pipeline for automated segmentation, feature extraction and classification of red blood cells (RBCs) from peripheral blood smear microscopy images, trained and validated on the **Chula-RBC-12** dataset.
 
 ---
 
