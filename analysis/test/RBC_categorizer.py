@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ============================================================================
-# RBC_test.py  --  Analisi dati post-testing Chula-RBC-12 (stile ROOT)
+# RBC_categorizer.py  --  Analisi dati post-testing Chula-RBC-12 (stile ROOT)
 # ============================================================================
 # Estetica grafica di ROOT (CERN framework)
 #
@@ -25,8 +25,8 @@
 #
 # Richiede: Python 3 con numpy, pandas, matplotlib.
 # Uso (dalla root del progetto o da qualsiasi cartella):
-#   python3 analisi/test/RBC_test.py
-#   python3 analisi/test/RBC_test.py --thr 0.50 --pdf
+#   python3 analisi/test/RBC_finder.py
+#   python3 analisi/test/RBC_finder.py --thr 0.50 --pdf
 # ============================================================================
 
 import argparse
@@ -63,6 +63,8 @@ CLASS_COLORS = [
 ]
 CLASS_MARKERS = ["o", "s", "^", "v", "*", "D", "P", "o", "s", "^", "D", "X"]
 EXTRA_COLS = ["Ignota", "Non trov.", "Unita"]
+EXTRA_ROWS = ["10:Inclassificabile", "Esiti Categorizzati\nnon verificabili\n(Senza Label)"]
+
 
 KEY_DESCRIPTORS = [
     ("Area",        r"Area [$\mathrm{px}^2$]"),
@@ -170,20 +172,22 @@ def load_and_compute(res_csv: Path):
         "p_max": pd.to_numeric(df_raw[col_prob], errors="coerce") if col_prob else np.nan,
     })
 
-    # Filtro di validita': esclude "esclusa*" (bordo, bastoncino, cl.10) e classi fuori dominio
-    is_valid = (~df["esito_clean"].str.startswith("esclusa")) & (df["c_true"].isin(VALID_CLASSES))
+    # Filtro di validita': esclude "esclusa*" (bordo, bastoncino) e separa le 12 classi dalla classe 10
+    not_excl = ~df["esito_clean"].str.startswith("esclusa")
+    is_valid = not_excl & (df["c_true"].isin(VALID_CLASSES))
     valid = df.loc[is_valid].copy()
     valid["c_true"] = valid["c_true"].astype(int)
     if valid.empty:
         raise ValueError(f"Nessuna etichetta valida trovata in {res_csv}.")
 
-    # Matrice di migrazione 12 x 15: 12 classi assegnate + [Ignota, Non trov., Unita]
+    # Matrice principale 12 x 15 + isoletta superiore 2 x 15 ([10:Inclassificabile, Non classificate])
     n_cls = len(VALID_CLASSES)
     n_x = n_cls + len(EXTRA_COLS)
     idx_of = {c: i for i, c in enumerate(VALID_CLASSES)}
     col_ign, col_nf, col_uni = n_cls, n_cls + 1, n_cls + 2
 
     mig = np.zeros((n_cls, n_x), dtype=int)
+    mig_extra = np.zeros((len(EXTRA_ROWS), n_x), dtype=int)
     pred_code = np.full(len(valid), -1, dtype=int)  # 0..12 classe, -1 ignota, -2 non trov, -3 unita
 
     for k, (ct, es, cp) in enumerate(zip(valid["c_true"], valid["esito_clean"], valid["c_pred_raw"])):
@@ -206,6 +210,21 @@ def load_and_compute(res_csv: Path):
             pred_code[k] = -1
 
     valid["pred_code"] = pred_code
+
+    # Popola riga 0 dell'isoletta superiore: "10:Inclassificabile"
+    df_c10 = df.loc[not_excl & (df["c_true"] == 10)]
+    for es, cp in zip(df_c10["esito_clean"], df_c10["c_pred_raw"]):
+        if es == "non trovata":
+            mig_extra[0, col_nf] += 1
+        elif es == "unita":
+            mig_extra[0, col_uni] += 1
+        elif es == "ignota":
+            mig_extra[0, col_ign] += 1
+        elif pd.notna(cp) and int(round(cp)) in idx_of:
+            mig_extra[0, idx_of[int(round(cp))]] += 1
+        else:
+            mig_extra[0, col_ign] += 1
+
 
     # Calcolo metriche per classe (Purezza, Eff. Algoritmo, Eff. Metodo, Yield Ratio, Errori)
     rows_metrics = []
@@ -272,7 +291,63 @@ def load_and_compute(res_csv: Path):
         "n_unita": int(mig[:, col_uni].sum()),
         "has_prob": col_prob is not None and valid["p_max"].notna().any(),
     }
-    return valid, mig, mig_norm, metrics_df, err_bd, top1_short, summary
+    return valid, mig, mig_norm, mig_extra, metrics_df, err_bd, top1_short, summary
+
+
+def compute_unlabeled_row(cells_csv: Path, model_json: Path, thr: float) -> np.ndarray:
+    """Classifica le cellule interne di SD#2 senza label (senza_etichetta==1, no bordo/bastoncino)."""
+    n_cls = len(VALID_CLASSES)
+    n_x = n_cls + len(EXTRA_COLS)
+    row_unlab = np.zeros(n_x, dtype=int)
+    if not cells_csv.exists() or not model_json.exists():
+        return row_unlab
+
+    with open(model_json, encoding="utf-8") as f:
+        model = json.load(f)
+
+    cells = pd.read_csv(cells_csv)
+    D = model["descrittori"]
+    if not all(c in cells.columns for c in ["senza_etichetta", "bordo", "bastoncino"] + D):
+        return row_unlab
+
+    no_lab = pd.to_numeric(cells["senza_etichetta"], errors="coerce").fillna(0) == 1
+    no_edge = pd.to_numeric(cells["bordo"], errors="coerce").fillna(0) == 0
+    no_fib = pd.to_numeric(cells["bastoncino"], errors="coerce").fillna(0) == 0
+    sub = cells.loc[no_lab & no_edge & no_fib].copy()
+    if sub.empty:
+        return row_unlab
+
+    if "Convexity" in sub.columns:
+        sub["Convexity"] = pd.to_numeric(sub["Convexity"], errors="coerce").clip(upper=1.0)
+    mu = np.asarray(model["media"], dtype=float)
+    sd = np.asarray(model["dev_std"], dtype=float)
+    sd_safe = np.where(sd == 0, 1.0, sd)
+    W = np.asarray(model["pesi"], dtype=float)
+    b_vec = np.asarray(model["costanti"], dtype=float)
+    gruppi = [int(g) for g in model["gruppi"]]
+
+    for j, d in enumerate(D):
+        sub[d] = pd.to_numeric(sub[d], errors="coerce").fillna(mu[j])
+
+    X = sub[D].to_numpy(dtype=float)
+    Z = (X - mu) / sd_safe
+    S = Z @ W.T + b_vec
+    S -= S.max(axis=1, keepdims=True)
+    P = np.exp(S)
+    P /= P.sum(axis=1, keepdims=True)
+
+    p_max = P.max(axis=1)
+    best_idx = P.argmax(axis=1)
+    idx_of = {c: i for i, c in enumerate(VALID_CLASSES)}
+    col_ign = n_cls
+
+    for pm, bi in zip(p_max, best_idx):
+        g = gruppi[bi]
+        if pm >= thr and g in idx_of:
+            row_unlab[idx_of[g]] += 1
+        else:
+            row_unlab[col_ign] += 1
+    return row_unlab
 
 
 def print_report(metrics_df: pd.DataFrame, s: dict):
@@ -315,56 +390,73 @@ def print_report(metrics_df: pd.DataFrame, s: dict):
 # ----------------------------------------------------------------------------
 # 4. FUNZIONI DI PLOTTING (Plot 1..10)
 # ----------------------------------------------------------------------------
-def plot_migration(mat: np.ndarray, is_pct: bool, out_dir: Path, save_pdf: bool):
-    n_cls, n_x = len(VALID_CLASSES), mat.shape[1]
+def plot_migration(mat_main: np.ndarray, mat_extra: np.ndarray, is_pct: bool, out_dir: Path, save_pdf: bool):
+    n_cls, n_x = len(VALID_CLASSES), mat_main.shape[1]
+    n_ext = mat_extra.shape[0]
     x_labels = [CLASS_SHORT[c] for c in VALID_CLASSES] + EXTRA_COLS
-    y_labels = [CLASS_SHORT[c] for c in VALID_CLASSES]
+    y_labels_main = [CLASS_SHORT[c] for c in VALID_CLASSES]
 
-    fig, ax = plt.subplots(figsize=(11.5, 8.8))
+    fig, (ax_top, ax_main) = plt.subplots(
+        2, 1, figsize=(11.5, 10.2), sharex=True,
+        gridspec_kw={"height_ratios": [n_ext, n_cls], "hspace": 0.07},
+    )
 
     thr_zero = 0.005 if is_pct else 0
-    masked = np.ma.masked_where(mat <= thr_zero, mat)
     cmap = plt.get_cmap("YlGnBu").copy()
-    cmap.set_bad(color="#fafafa")  # celle vuote bianco-grigio tenue
+    cmap.set_bad(color="#fafafa")
 
     if is_pct:
-        im = ax.imshow(masked, origin="lower", cmap=cmap, vmin=0.0, vmax=100.0, aspect="equal", zorder=2)
+        norm = plt.Normalize(vmin=0.0, vmax=100.0)
         cbar_lbl, stem = "Frazione di riga [%]", "2_matrice_migrazione_percentuale"
         title = "Matrice di Migrazione RBC su SD#2 (Normalizzata per Riga [%])"
     else:
-        im = ax.imshow(masked, origin="lower", cmap=cmap,
-                       norm=LogNorm(vmin=0.8, vmax=max(10.0, float(mat.max()))), aspect="equal", zorder=2)
+        vmax = max(10.0, float(max(mat_main.max(), mat_extra.max())))
+        norm = LogNorm(vmin=0.8, vmax=vmax)
         cbar_lbl, stem = "Conteggi (scala LogZ)", "1_matrice_migrazione_conteggi"
         title = "Matrice di Migrazione RBC su SD#2 (Conteggi Assoluti)"
 
-    # Griglia sottile sui BORDI delle celle (non al centro!)
-    ax.set_xticks(np.arange(-0.5, n_x, 1), minor=True)
-    ax.set_yticks(np.arange(-0.5, n_cls, 1), minor=True)
-    ax.grid(which="minor", color="#d0d0d0", linestyle="-", linewidth=0.7, zorder=3)
-    ax.tick_params(which="minor", length=0)
+    def draw_block(ax, mat, y_labs, is_top=False):
+        nr = mat.shape[0]
+        masked = np.ma.masked_where(mat <= thr_zero, mat)
+        im = ax.imshow(masked, origin="lower", cmap=cmap, norm=norm, aspect="equal", zorder=2)
 
-    # Numeri centrati nelle caselle
-    for yi in range(n_cls):
-        for xi in range(n_x):
-            val = mat[yi, xi]
-            if val <= thr_zero:
-                continue
-            r, g, b, _ = cmap(im.norm(val))
-            txt_col = "white" if (0.299 * r + 0.587 * g + 0.114 * b) < 0.50 else "#111111"
-            ax.text(xi, yi, f"{val:.1f}" if is_pct else f"{int(val)}", ha="center", va="center",
-                    fontsize=8.3 if is_pct else 9.0, fontweight="bold" if xi == yi else "normal",
-                    color=txt_col, zorder=4)
+        ax.set_xticks(np.arange(-0.5, n_x, 1), minor=True)
+        ax.set_yticks(np.arange(-0.5, nr, 1), minor=True)
+        ax.grid(which="minor", color="#d0d0d0", linestyle="-", linewidth=0.7, zorder=3)
+        ax.tick_params(which="minor", length=0)
 
-    # Linea rossa di separazione tra le 12 classi assegnate e i 3 esiti senza gruppo
-    ax.axvline(n_cls - 0.5, color="#cc0000", lw=2.2, zorder=5)
+        for yi in range(nr):
+            for xi in range(n_x):
+                val = mat[yi, xi]
+                if val <= thr_zero:
+                    continue
+                r, g, b, _ = cmap(norm(val))
+                txt_col = "white" if (0.299 * r + 0.587 * g + 0.114 * b) < 0.50 else "#111111"
+                is_diag = (not is_top) and (xi == yi)
+                ax.text(xi, yi, f"{val:.1f}" if is_pct else f"{int(val)}", ha="center", va="center",
+                        fontsize=8.2 if is_pct else 8.8, fontweight="bold" if is_diag else "normal",
+                        color=txt_col, zorder=4)
 
-    ax.set_xticks(range(n_x)); ax.set_xticklabels(x_labels, rotation=45, ha="right")
-    ax.set_yticks(range(n_cls)); ax.set_yticklabels(y_labels)
-    ax.set_xlim(-0.5, n_x - 0.5); ax.set_ylim(-0.5, n_cls - 0.5)
-    ax.set_xlabel("Gruppo Assegnato dal Modello  |  Esiti senza Gruppo")
-    ax.set_ylabel("Gruppo Vero (Ematologo Chula)")
-    ax.set_title(title, pad=12)
-    fig.colorbar(im, ax=ax, pad=0.02, fraction=0.036).set_label(cbar_lbl)
+        ax.axvline(n_cls - 0.5, color="#cc0000", lw=2.2, zorder=5)
+        ax.set_yticks(range(nr))
+        ax.set_yticklabels(y_labs)
+        ax.set_xlim(-0.5, n_x - 0.5)
+        ax.set_ylim(-0.5, nr - 0.5)
+        return im
+
+    draw_block(ax_top, mat_extra, EXTRA_ROWS, is_top=True)
+    im_main = draw_block(ax_main, mat_main, y_labels_main, is_top=False)
+
+    ax_top.tick_params(axis="x", labelbottom=False)
+    ax_top.set_title(title, pad=12)
+
+    ax_main.set_xticks(range(n_x))
+    ax_main.set_xticklabels(x_labels, rotation=45, ha="right")
+    ax_main.set_xlabel("Categoria Ricostruito dal Modello  |  Esiti non Categorizzati")
+    fig.supylabel("Categoria Vera (Ematologo)  |  Controllo non verificabile", x=0.02, fontsize=10.5)
+
+    cbar = fig.colorbar(im_main, ax=[ax_top, ax_main], pad=0.02, fraction=0.032)
+    cbar.set_label(cbar_lbl)
     save_fig(fig, out_dir, stem, save_pdf)
 
 
@@ -725,7 +817,7 @@ def main():
     ap = argparse.ArgumentParser(description="Analisi dati post-testing Chula-RBC-12 (stile ROOT/FOOT).")
     ap.add_argument("--results", default=str(here / "results" / "risultati_per_etichetta.csv"))
     ap.add_argument("--cells-test", default=str(root / "results" / "test" / "cells_all.csv"))
-    ap.add_argument("--model", default=str(root / "analisi" / "train" / "results" / "modello_logistico.json"))
+    ap.add_argument("--model", default=str(root / "analysis" / "train" / "results" / "modello_logistico.json"))
     ap.add_argument("--train-good", default=str(root / "results" / "train" / "cells_good.csv"))
     ap.add_argument("--out", default=str(here / "results" / "grafici"))
     ap.add_argument("--thr", type=float, default=None, help="Soglia ignota (default: da modello_logistico.json o 0.40)")
@@ -748,12 +840,24 @@ def main():
                 pass
 
     apply_root_style()
-    valid, mig, mig_norm, metrics_df, err_bd, top1_short, summary = load_and_compute(res_csv)
+    valid, mig, mig_norm, mig_extra, metrics_df, err_bd, top1_short, summary = load_and_compute(res_csv)
+    mig_extra[1] = compute_unlabeled_row(cells_csv, model_json, thr)
+    mig_extra_norm = np.zeros_like(mig_extra, dtype=float)
+    for r_idx in range(len(EXTRA_ROWS)):
+        tot_r = float(mig_extra[r_idx].sum())
+        if tot_r > 0:
+            mig_extra_norm[r_idx] = (mig_extra[r_idx] / tot_r) * 100.0
+
     print_report(metrics_df, summary)
+    for r_idx, r_name in enumerate(EXTRA_ROWS):
+        tot_r = int(mig_extra[r_idx].sum())
+        ign_r = int(mig_extra[r_idx, len(VALID_CLASSES)])
+        pct_i = (100.0 * ign_r / tot_r) if tot_r > 0 else 0.0
+        print(f"Riga diagnostica [{r_name:<19}]: totale = {tot_r:4d} | finite in Ignota = {ign_r:4d} ({pct_i:.1f}%)")
     metrics_df.to_csv(out_dir / "riepilogo_metriche_test.csv", index=False)
 
-    plot_migration(mig, is_pct=False, out_dir=out_dir, save_pdf=args.pdf)
-    plot_migration(mig_norm, is_pct=True, out_dir=out_dir, save_pdf=args.pdf)
+    plot_migration(mig, mig_extra, is_pct=False, out_dir=out_dir, save_pdf=args.pdf)
+    plot_migration(mig_norm, mig_extra_norm, is_pct=True, out_dir=out_dir, save_pdf=args.pdf)
     plot_performance_bars(metrics_df, out_dir=out_dir, save_pdf=args.pdf)
     plot_scatter_pur_eff(metrics_df, out_dir=out_dir, save_pdf=args.pdf)
     plot_yield_ratio(metrics_df, out_dir=out_dir, save_pdf=args.pdf)

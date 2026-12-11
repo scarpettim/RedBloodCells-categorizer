@@ -6,7 +6,7 @@
 #   1. legge modello_logistico.json (medie, deviazioni standard, pesi,
 #      costanti e soglia per l'ignota, tutti calcolati sul training);
 #   2. legge i descrittori delle cellule del test (results/test/cells_all.csv,
-#      scritto da Macros/rbc_training.ijm lanciata sulle immagini di test);
+#      scritto da Macros/RBC_finder.ijm lanciata sulle immagini di test);
 #   3. standardizza i descrittori con medie e deviazioni standard DEL TRAINING,
 #      calcola le probabilita' dei 12 gruppi e assegna ogni cellula al gruppo
 #      piu' probabile, o all'ignota se la probabilita' piu' alta e' sotto la soglia;
@@ -30,7 +30,7 @@
 #             compresa) assegnate a quel gruppo
 #
 #  Richiede: Python 3 con pandas e numpy.
-#  Uso:      python3 analysis/test/valuta_test.py
+#  Uso:      python3 analysis/test/tool_testing.py
 #            (opzioni: --test cartella con cells_all.csv e labels.csv,
 #                      --modello percorso di modello_logistico.json, --out cartella)
 #  Output in analysis/logistica/risultati_test/:
@@ -86,13 +86,13 @@ def main():
     root = here.parent.parent
     ap = argparse.ArgumentParser()
     ap.add_argument("--test", default=str(root / "results" / "test"))
-    ap.add_argument("--modello", default=str(root / "analysis" / "train" / "results" / "modello_logistico.json"))
+    ap.add_argument("--modello", default=str(here.parent / "train" / "results" / "modello_logistico.json"))
     ap.add_argument("--out", default=str(here / "results"))
     a = ap.parse_args()
     test, out = Path(a.test), Path(a.out)
-    for f in ("cells_all.csv", "labels.csv"):
-        if not (test / f).exists():
-            raise SystemExit(f"ERRORE: non trovo {test / f}. Far girare prima la macro sulle immagini di test.")
+    if not (test / "cells_all.csv").exists():
+        raise SystemExit(f"ERRORE: non trovo {test / 'cells_all.csv'}. Far girare prima la macro ImageJ.")
+
     out.mkdir(parents=True, exist_ok=True)
 
     model = json.load(open(a.modello))
@@ -111,7 +111,43 @@ def main():
     cells["p_secondo"] = P[np.arange(len(P)), order[:, 1]]
     prob = pd.DataFrame(P, columns=gruppi)
 
-    # 2) esito di ogni etichetta di Chula
+    # 1b) OUTPUT DI PRODUZIONE (sempre generato, indipendente dai label)
+    escl = (cells.get("bordo", 0) == 1) | (cells.get("bastoncino", 0) == 1)
+    pred_prod = pd.DataFrame({
+        "image": cells["image"],
+        "cell": cells["cell"],
+        "X": cells["X"] if "X" in cells.columns else np.nan,
+        "Y": cells["Y"] if "Y" in cells.columns else np.nan,
+        "stato": np.where(escl, "esclusa", "valutata"),
+        "gruppo_assegnato": np.where(escl, -2, cells["assegnato"]),
+        "nome_gruppo": [
+            "Esclusa" if e else nome(int(g))
+            for e, g in zip(escl, cells["assegnato"])
+        ],
+        "prob_assegnato": np.where(escl, np.nan, cells["p_max"].round(4)),
+        "secondo_gruppo": np.where(escl, "", cells["secondo"]),
+        "prob_secondo": np.where(escl, np.nan, cells["p_secondo"].round(4)),
+    })
+    pred_prod.to_csv(out / "predizioni_cellule.csv", index=False)
+
+    val_prod = pred_prod[pred_prod["stato"] == "valutata"]
+    riep_rows = []
+    for g in gruppi + [-1]:
+        cnt = int((val_prod["gruppo_assegnato"] == g).sum())
+        riep_rows.append({
+            "gruppo": g,
+            "nome": nome(g),
+            "conteggio": cnt,
+            "percentuale": round(100.0 * cnt / len(val_prod), 2) if len(val_prod) else 0.0,
+        })
+    pd.DataFrame(riep_rows).to_csv(out / "riepilogo_campione.csv", index=False)
+
+    if not (test / "labels.csv").exists():
+        print(f"[MODALITA' PRODUZIONE] Nessun labels.csv trovato in {test}.")
+        print(f"Predizioni autonome e formula morfologica salvate in {out}")
+        return
+
+    # 2) VALIDAZIONE CON ETICHETTE DI CHULA (solo se labels.csv e' presente)
     lab = pd.read_csv(test / "labels.csv")
     lab = lab[lab["class"].between(0, 12)].reset_index(drop=True)
     idx = cells.reset_index().set_index(["image", "cell"])["index"]

@@ -73,15 +73,32 @@ segFlag  = newArray(7);
 labCnt   = newArray(13 * 8);
 
 // ---------- Cartelle ----------
+var hasLabels = false;
 arg = getArgument();
-if (arg != "") {                       // uso da riga di comando: "immagini|etichette|risultati"
+if (arg != "") {                       // "immagini|risultati" (produzione) oppure "immagini|etichette|risultati" (test)
     a = split(arg, "|");
-    inDir = a[0]; labDir = a[1]; outDir = a[2];
+    if (a.length == 2) { inDir = a[0]; labDir = "";   outDir = a[1]; }
+    else               { inDir = a[0]; labDir = a[1]; outDir = a[2]; }
 } else {
-    inDir  = getDirectory("1/3 - Cartella con le immagini (es. split/train/Dataset)");
-    labDir = getDirectory("2/3 - Cartella con le etichette (es. split/train/Label)");
-    outDir = getDirectory("3/3 - Cartella dove salvare i risultati");
+    selDir = getDirectory("1/2 - Cartella immagini (o cartella contenitore con Dataset/ e Label/)");
+    outDir = getDirectory("2/2 - Cartella dove salvare i risultati");
+
+    // 1. Individua la cartella delle immagini
+    if (File.isDirectory(selDir + "Dataset")) {
+        inDir = selDir + "Dataset" + File.separator;
+    } else {
+        inDir = selDir;
+    }
+
+    // 2. Cerca Label/ automaticamente; se non c'e', chiede all'utente
+    if (File.isDirectory(selDir + "Label")) {
+        labDir = selDir + "Label" + File.separator;
+    } else if (getBoolean("Cartella 'Label/' non trovata in automatico.\nHai una cartella con le etichette (con un altro nome) per la validazione?\n- Si': modalita' Testing/Training\n- No: modalita' Produzione (solo segmentazione e descrittori)")) {
+        labDir = getDirectory("3/3 - Seleziona la cartella con le etichette");
+    }
 }
+if (labDir != "" && File.exists(labDir)) hasLabels = true;
+
 mp = getInfo("macro.filepath");
 if (mp != "" && mp != "null") {
     cand = File.getDirectory(mp) + "fiber_mask.png";
@@ -106,9 +123,11 @@ hdr = "image,cell,class,motivo,senza_etichetta,classe_10,unite,bordo,bastoncino,
 for (u = 2; u <= N_HARM; u++) hdr = hdr + ",FDp" + u;
 for (u = 1; u <= N_HARM; u++) hdr = hdr + ",FDm" + u;
 File.saveString(hdr + "\n", outDir + "cells_all.csv");
-File.saveString(hdr + "\n", outDir + "cells_good.csv");
-File.saveString(hdr + "\n", outDir + "cells_discarded.csv");
-File.saveString("image,x,y,class,outcome,motivo,cell,snapped\n", outDir + "labels.csv");
+if (hasLabels) {
+    File.saveString(hdr + "\n", outDir + "cells_good.csv");
+    File.saveString(hdr + "\n", outDir + "cells_discarded.csv");
+    File.saveString("image,x,y,class,outcome,motivo,cell,snapped\n", outDir + "labels.csv");
+}
 summaryText = "image,bg_peak_green,otsu_threshold,median_area_px,n_cells,n_good,n_discarded," +
               "n_cells_edge,n_cells_fiber,fiber_image,n_labels,n_found,n_merged,n_edge,n_not_found\n";
 
@@ -130,7 +149,7 @@ for (f = 0; f < list.length; f++) {
     showProgress(f + 1, list.length);
 }
 File.saveString(summaryText, outDir + "summary.csv");
-File.saveString(makeReport(nDone, inDir), outDir + "riepilogo_scarti.txt");
+if (hasLabels) File.saveString(makeReport(nDone, inDir), outDir + "riepilogo_scarti.txt");
 setBatchMode(false);
 print("Fatto: " + nDone + " immagini in " + d2s((getTime() - t0) / 60000, 1) + " minuti. Risultati in " + outDir);
 
@@ -244,47 +263,48 @@ function processImage(dir, name, base) {
     cls  = newArray(nAll); Array.fill(cls, -1);       // -1 = nessuna etichetta
     cellSnap = newArray(nAll);                         // 1 = etichetta assegnata con la tolleranza
     labX = newArray(0); labY = newArray(0); labC = newArray(0); labV = newArray(0); labS = newArray(0);
-    labPath = labDir + base + ".txt";
-    if (File.exists(labPath)) {
-        lines = split(File.openAsString(labPath), "\n");
-        for (j = 0; j < lines.length; j++) {
-            tok = split(lines[j]);
-            if (tok.length < 3) continue;
-            lx = parseInt(tok[0]); ly = parseInt(tok[1]); lc = parseInt(tok[2]);
-            if (isNaN(lx) || isNaN(ly) || isNaN(lc)) continue;
-            v = 0;
-            if (lx >= 0 && ly >= 0 && lx < w && ly < h) v = getPixel(lx, ly);
-            // tolleranza: se il punto cade fuori da ogni oggetto, si prende l'oggetto
-            // piu' vicino entro SNAP_R pixel (etichette cliccate sul bordo della cellula)
-            snapped = 0;
-            if (v == 0 && SNAP_R > 0) {
-                best = SNAP_R * SNAP_R + 1;
-                for (dy = -SNAP_R; dy <= SNAP_R; dy++) {
-                    for (dx = -SNAP_R; dx <= SNAP_R; dx++) {
-                        d2 = dx * dx + dy * dy;
-                        if (d2 > SNAP_R * SNAP_R || d2 >= best) continue;
-                        px = lx + dx; py = ly + dy;
-                        if (px < 0 || py < 0 || px >= w || py >= h) continue;
-                        pv = getPixel(px, py);
-                        if (pv > 0) { best = d2; v = pv; }
+        if (hasLabels) {
+        labPath = labDir + base + ".txt";
+        if (File.exists(labPath)) {
+            lines = split(File.openAsString(labPath), "\n");
+            for (j = 0; j < lines.length; j++) {
+                tok = split(lines[j]);
+                if (tok.length < 3) continue;
+                lx = parseInt(tok[0]); ly = parseInt(tok[1]); lc = parseInt(tok[2]);
+                if (isNaN(lx) || isNaN(ly) || isNaN(lc)) continue;
+                v = 0;
+                if (lx >= 0 && ly >= 0 && lx < w && ly < h) v = getPixel(lx, ly);
+                snapped = 0;
+                if (v == 0 && SNAP_R > 0) {
+                    best = SNAP_R * SNAP_R + 1;
+                    for (dy = -SNAP_R; dy <= SNAP_R; dy++) {
+                        for (dx = -SNAP_R; dx <= SNAP_R; dx++) {
+                            d2 = dx * dx + dy * dy;
+                            if (d2 > SNAP_R * SNAP_R || d2 >= best) continue;
+                            px = lx + dx; py = ly + dy;
+                            if (px < 0 || py < 0 || px >= w || py >= h) continue;
+                            pv = getPixel(px, py);
+                            if (pv > 0) { best = d2; v = pv; }
+                        }
                     }
+                    if (v > 0) snapped = 1;
                 }
-                if (v > 0) snapped = 1;
+                labX = Array.concat(labX, lx); labY = Array.concat(labY, ly);
+                labC = Array.concat(labC, lc); labV = Array.concat(labV, v);
+                labS = Array.concat(labS, snapped);
+                if (v > 0) {
+                    c = v - 1;
+                    nPts[c] = nPts[c] + 1;
+                    if (nPts[c] == 1) cls[c] = lc; else cls[c] = -2;
+                    if (snapped == 1) cellSnap[c] = 1;
+                }
             }
-            labX = Array.concat(labX, lx); labY = Array.concat(labY, ly);
-            labC = Array.concat(labC, lc); labV = Array.concat(labV, v);
-            labS = Array.concat(labS, snapped);
-            if (v > 0) {
-                c = v - 1;
-                nPts[c] = nPts[c] + 1;
-                if (nPts[c] == 1) cls[c] = lc; else cls[c] = -2;   // -2 = unite
-                if (snapped == 1) cellSnap[c] = 1;
-            }
+        } else {
+            print("Etichette non trovate per " + name);
         }
-    } else {
-        print("Etichette non trovate per " + name);
     }
     selectImage("cellmap"); close();
+
 
     // ---- 5b) motivo di scarto di ogni cellula ----
     //   flags[i*7 + k] = 1 se la cellula i ha il problema k (k = 1..6, come MOT)
@@ -292,7 +312,7 @@ function processImage(dir, name, base) {
     cellMot = newArray(nAll);                                // primo motivo, 0 = buona
     nGood = 0; nDisc = 0; nEdgeC = 0; nFibC = 0;
     for (i = 0; i < nAll; i++) {
-        if (cls[i] == -1) flags[i * 7 + 1] = 1;
+        if (hasLabels && cls[i] == -1) flags[i * 7 + 1] = 1;
         if (cls[i] == 10) flags[i * 7 + 2] = 1;
         if (cls[i] == -2) flags[i * 7 + 3] = 1;
         if (isEdge[i] == 1)   flags[i * 7 + 4] = 1;
@@ -399,8 +419,11 @@ function processImage(dir, name, base) {
     }
     run("Select None");
     appendRows(allText,  outDir + "cells_all.csv");
-    appendRows(goodText, outDir + "cells_good.csv");
-    appendRows(discText, outDir + "cells_discarded.csv");
+    if (hasLabels) {
+        appendRows(goodText, outDir + "cells_good.csv");
+        appendRows(discText, outDir + "cells_discarded.csv");
+}
+
 
     // ---- immagine di controllo ----
     if (SAVE_QC) {
