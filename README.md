@@ -8,19 +8,19 @@ A morphological analysis pipeline for automated segmentation, feature extraction
 
 This repository is a personal reworking of a graduate group project originally developed for the **Image Processing** course (Academic Year **2026–2027**) at the **University of Bologna (Alma Mater Studiorum – Università di Bologna)**, taught by **Prof. Nico Lanconelli**.
 
-The foundational segmentation methodology, descriptor selection, and logistic classification framework were designed collaboratively by the course project team:
+The foundational segmentation methodology, descriptor selection, and logistic classification framework were designed collaboratively by the course project team (alphabetic name order):
 
-> **Rebecca, Anna, Caterina, Tommaso, Sofia, Lisa, Lorenzo, Ivan, Mila and me.**
+> **Anna, Caterina,Ivan, Lisa, Lorenzo, me, Mila, Rebecca, Sofia, Tommaso.**
 
-The original university group repository is preserved at [Tommygriso/Imaging_RedBloodCells](https://github.com/Tommygriso/Imaging_RedBloodCells.git). Building upon that, this repository restructures the workflow into an architecture capable of both benchmarking and autonomous clinical inference, while introducing a post-testing evaluation suite.
+The original university group repository is preserved at [Tommygriso/Imaging_RedBloodCells](https://github.com/Tommygriso/Imaging_RedBloodCells.git). Building upon that, this repository restructures the workflow into an architecture capable of both benchmarking and autonomous clinical inference.
 
 ---
 
 ## Standalone Tool Release
 
-If you are looking to **use the classifier directly on new microscopy images** without cloning the full development, training, and benchmarking environment, download the latest packaged version from the **Releases** section.
+If you are looking to **use the classifier tool directly on your microscopy images** without cloning the full dev environment, download the latest packaged version from the **Releases** section.
 
-Each release archive bundles only the four operational files required for real-world inference, together with a step-by-step `README` user guide:
+Each release archive bundles only the files required for real-world inference, together with a step-by-step `README` user guide. Current version of the folder:
 
 - `make_fiber_mask.py` — Optional optical calibration utility that estimates and masks fixed optical artifacts (e.g., dust or fibers on the microscope lens) via pixel-wise median stacking.
 - `RBC_finder.ijm` — ImageJ/Fiji macro for flat-field illumination correction, adaptive segmentation, clump splitting, and extraction of 30 descriptors.
@@ -31,30 +31,30 @@ Each release archive bundles only the four operational files required for real-w
 
 ## Overview of the Tool & Methodology
 
-This tool pairs classical processing in **Fiji/ImageJ** with a **multinomial logistic regression** classifier in **Python**. The idea is to avoid using AI "black-box" training: every classification decision can be traced back to measurable physical properties of the cell and a deterministi training method.
+This tool pairs classical processing methods in **Fiji/ImageJ** with a **multinomial logistic regression** classifier in **Python**. The idea is to avoid using AI "black-box" training, in favor of a deterministic training method.
 
 ### 1. Segmentation & Feature Extraction (`Macros/RBC_finder.ijm`)
-A single macro serves all three stages of the lifecycle (**Training**, **Testing**, and **Production**). When pointed to an input folder, the macro automatically inspects its contents: if both `Dataset/` and `Label/` subdirectories are found (or if a label directory is supplied), it runs in supervised validation mode (for testing); otherwise, it switches seamlessly to production mode (for real diagnosis).
+This single macro serves all three stages of **Training**, **Testing**, and **Production**. When pointed to an input folder, the macro automatically inspects its contents: if both `Dataset/` and `Label/` subdirectories are found (or if a label directory is supplied), it runs in dev mode; otherwise, it switches seamlessly to working mode (for real diagnosis).
 
 For each RGB image, the macro performs:
-1. **Green-channel extraction and flat-field illumination correction** using a rolling-ball background estimate ($r = 50\text{ px}$), normalizing background intensity to $\sim 200$.
-2. **Otsu thresholding and hole filling** to recover the central pallor of erythrocytes without morphological opening (which would erode thin morphological signatures such as teardrop tails).
-3. **Selective watershed separation**, triggered exclusively on cell clumps whose area exceeds $1.5\times$ the per-image median cell area, preserving isolated abnormal morphologies.
+1. **Green-channel extraction and flat-field illumination correction** using a rolling-ball background estimate ($r = 50\text{ px}$), normalizing background intensity.
+2. **Otsu thresholding and hole filling** to recover the central pallor of RBCs without eroding thin morphological signatures (such as teardrop tails).
+3. **Selective watershed separation**, triggered exclusively on cell clumps through an area threshold ($1.5\times$ the per-image median area).
 4. **Geometric filtering and optical artifact masking**, rejecting debris or unsplit clusters outside $[0.15,\, 3.0]\times$ the median area, flagging boundary-truncated cells, and optionally intersecting detections with `fiber_mask.png`.
-5. **Extraction of 30 quantitative descriptors** per cell, covering size (`Area`, `Perimeter`, `EquivDiam`, `Feret`, `MinFeret`), shape (`Formfactor`, `Roundness`, `AspectRatio`, `Convexity`, `Solidity`, `Compactness`), grayscale intensity and texture (`Mean`, `StdDev`, `Skew`, `Roughness`, `Uniformity`, `Entropy`, `CenterRatio`), and scale/rotation-invariant **Fourier contour descriptors** (`FDdev`, `FDp2..8`, `FDm1..8`).
+5. **Extraction of 30 quantitative descriptors**: covering size (`Area`, `Perimeter`, `EquivDiam`, `Feret`, `MinFeret`), shape (`Formfactor`, `Roundness`, `AspectRatio`, `Convexity`, `Solidity`, `Compactness`), grayscale intensity and texture (`Mean`, `StdDev`, `Skew`, `Roughness`, `Uniformity`, `Entropy`, `CenterRatio`), and scale/rotation-invariant **Fourier contour descriptors** (`FDdev`, `FDp2..8`, `FDm1..8`).
 
 ### 2. Classification Engine (`analysis/train/` & `analysis/test/RBC_categorizer.py`)
-The classifier models the 12 valid morphological classes of Chula-RBC-12 (excluding class `10: Uncategorised`, which has no coherent morphological archetype). Features are standardized against training-set statistics and combined via a linear scoring function passed through a Softmax layer.
+The classifier models the 12 valid morphological classes of Chula-RBC-12 (excluding class `10: Uncategorised`, which has no coherent morphological archetype). Features are standardized and combined via a linear scoring function passed through a Softmax layer.
 
-During training (`analysis/train/regressione_logistica.py`), weights are learned by minimizing $L_2$-regularized cross-entropy with **equal class weighting ($1/12$ per class)**. Equal weighting prevents the dominant `Normal` population from overwhelming rare pathological morphologies. At inference time (`analysis/test/RBC_categorizer.py`), cells whose maximum Softmax probability falls below the calibrated confidence threshold (`soglia_ignota`) are conservatively assigned to an **Unknown (`-1`)** category rather than forced into an unreliable diagnosis.
+During training (`analysis/train/regressione_logistica.py`), weights are learned by minimizing cross-entropy with **equal class weighting ($1/12$ per class)**. Equal weighting prevents the dominant `Normal` population from overwhelming rare pathological morphologies. At inference time (`analysis/test/RBC_categorizer.py`), cells whose maximum Softmax probability falls below the calibrated confidence threshold (`soglia_ignota`) are conservatively assigned to an **Unknown (`-1`)** category rather than forced into an unreliable diagnosis.
 
-Like the ImageJ macro, `RBC_categorizer.py` is dual-mode: it always exports the autonomous per-cell predictions (`predizioni_cellule.csv`) and sample composition (`riepilogo_campione.csv`), and automatically executes full ground-truth benchmarking whenever `labels.csv` is present.
+Like the ImageJ macro, `RBC_categorizer.py` is dual-mode: it always exports the autonomous per-cell predictions (`predizioni_cellule.csv`) and sample composition (`riepilogo_campione.csv`), and automatically executes full benchmarking only if `labels.csv` is present.
 
 ---
 
 ## Repository Structure
 
-All intermediate feature tables and final validation artifacts are versioned in the repository so that the analysis and figures can be inspected or regenerated without downloading the raw 180 MB Chula-RBC-12 imagery. Heavy image directories (`Original Dataset/`, `split/*/Dataset/`, and `results/*/qc/`) are excluded via `.gitignore`.
+All intermediate feature tables and final analysis are present in the repository so that results can be inspected or regenerated without downloading the Chula-RBC-12 dataset (180 MB). Heavy image directories (`Original Dataset/`, `split/*/Dataset/`, and `results/*/qc/`) are excluded.
 
 ```text
 RedBloodCells-categorizer/
@@ -124,7 +124,7 @@ Out of **5,566** annotated points in SD#2, **319** are excluded by geometric/dom
 
 ### Diagnostic Visualizations & Discussion
 
-The suite in `analysis/test/RBC_test.py` produces 10 figures stored under `analysis/test/results/grafici/`. The key diagnostic findings are summarized below.
+The benchmark in `analysis/test/RBC_test.py` produces 10 figures stored under `analysis/test/results/grafici/`. The key findings are summarized below.
 
 #### Migration Matrices & Unlabelled Control Rows
 <!-- Insert: analysis/test/results/grafici/1_matrice_migrazione_conteggi.png -->
