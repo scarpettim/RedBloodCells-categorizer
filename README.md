@@ -1,177 +1,176 @@
-# Imaging_RedBloodCells
+# RedBloodCells-categorizer
 
-Progetto di Image Processing (laurea magistrale): riconoscimento dei tipi di globuli rossi negli strisci di sangue del dataset **Chula-RBC-12**.
+An interpretable, end-to-end morphological analysis pipeline for automated segmentation, feature extraction, and classification of red blood cells (RBCs) from peripheral blood smear microscopy images, trained and validated on the **Chula-RBC-12** dataset.
 
-**Obiettivo:** individuare quali descrittori di dimensione, forma, Fourier e texture distinguono ciascun tipo di globulo rosso, e valutare quanto bene la nostra pipeline (segmentazione in ImageJ + criteri di selezione sui descrittori) li riconosce, usando come verità le etichette del dataset.
+---
 
-## Da dove partire
+## Origin & Academic Context
 
-- **A che punto siamo e cosa resta da fare:** `roadmap/Piano_di_lavoro.md`.
-- **Storia delle versioni**, cosa è cambiato e perché: `VERSIONI.md`.
-- **Rifare tutto da zero:** le sezioni *Installazione* e *Far girare la macro di training* qui sotto.
-- **Cosa fa la macro:** `Macros/README.md`. **Come leggere i risultati:** `results/README.md`.
-- **Perché alcune cellule si scartano:** `roadmap/Criteri_di_esclusione.md`.
-- **Come si passa dai descrittori ai gruppi, in due modi a confronto:** `analisi/README.md`.
+This repository is a personal reworking of a graduate group project originally developed for the **Image Processing** course (Academic Year **2026–2027**) at the **University of Bologna (Alma Mater Studiorum – Università di Bologna)**, taught by **Prof. Nico Lanconelli**.
 
-## Cosa c'è già nel repository
+The foundational segmentation methodology, descriptor selection, and logistic classification framework were designed collaboratively by the course project team:
 
-**I risultati sono già inclusi**: per guardarli, fare grafici o far girare gli script di `analisi/` non serve scaricare il dataset né far girare la macro.
+> **Rebecca, Anna, Caterina, Tommaso, Sofia, Lisa, Lorenzo, Ivan, Mila and me.**
 
-- `results/train/`: i risultati della macro di training sulle 449 immagini di training (`cells_good.csv`, `cells_discarded.csv`, `cells_all.csv`, `labels.csv`, `summary.csv`, `riepilogo_scarti.txt`);
-- `analisi/range/risultati_training/` e `analisi/logistica/risultati_training/`: tabelle, grafici e regole dei due metodi;
-- codice, macro, maschera del bastoncino e documenti.
+The original university group repository is preserved at [Tommygriso/Imaging_RedBloodCells](https://github.com/Tommygriso/Imaging_RedBloodCells.git). Building upon that, this repository restructures the workflow into an architecture capable of both benchmarking and autonomous clinical inference, while introducing a post-testing evaluation suite.
 
-**Non sono nel repository**, perché pesano troppo o si rigenerano:
+---
 
-| Cosa | Come si ottiene |
-| --- | --- |
-| le immagini del dataset di Chula (180 MB) | si scaricano dal loro GitHub (vedi *Installazione*) |
-| la cartella `split/` (immagini divise in training e test) | `python3 split_dataset.py`, pochi secondi |
-| le immagini di controllo `qc/` | facendo girare la macro (circa mezz'ora); quelle della v1 sono allegate alla release `v1` |
-| i risultati vecchi (`results/Old results/`) | dalle etichette delle versioni precedenti (vedi `VERSIONI.md`) |
+## Standalone Tool Release
 
-**Far girare la macro serve solo** per vedere le immagini di controllo, se si cambia qualcosa nella macro, o per il test (dove servono dataset e `split/`).
+If you are looking to **use the classifier directly on new microscopy images** without cloning the full development, training, and benchmarking environment, download the latest packaged version from the **Releases** section.
 
-## Team
+Each release archive bundles only the four operational files required for real-world inference, together with a step-by-step `README` user guide:
 
-Michele, Rebecca, Anna, Caterina, Tommaso, Sofia, Lisa, Lorenzo, Ivan, Mila.
+- `make_fiber_mask.py` — Optional optical calibration utility that estimates and masks fixed optical artifacts (e.g., dust or fibers on the microscope lens) via pixel-wise median stacking.
+- `RBC_finder.ijm` — ImageJ/Fiji macro for flat-field illumination correction, adaptive segmentation, clump splitting, and extraction of 30 descriptors.
+- `RBC_categorizer.py` — Standalone Python inference script that applies the trained classifier to the extracted descriptors and outputs per-cell predictions and sample-level morphological counts.
+- `modello_logistico.json` — Parameters of the trained multinomial logistic regression model (feature means, standard deviations, class weights, intercepts, and Softmax confidence threshold).
 
-## Struttura della cartella
+---
 
-```
-Imaging_RedBloodCells/
-├── README.md                 questo file
-├── VERSIONI.md               le versioni del progetto e perché si è passati alla successiva
-├── split_dataset.py          divide le immagini in training e test
-├── Original Dataset/         dataset di Chula: da scaricare (vedi Installazione), escluso da GitHub
-│   └── Chula-RBC-12-Dataset-main/
-│       ├── Dataset/          738 immagini .jpg (640x480)
-│       └── Label/            un file .txt per immagine: righe "x y classe"
-├── split/                    creata da split_dataset.py (non è su GitHub)
-│   ├── train/Dataset, train/Label
-│   ├── test/Dataset,  test/Label
-│   ├── split.csv             per ogni immagine: blocco, training o test, cellule per classe
-│   └── report.txt            percentuali di cellule per classe nel training e nel test
+## Overview of the Tool & Methodology
+
+This tool pairs classical processing in **Fiji/ImageJ** with a **multinomial logistic regression** classifier in **Python**. The idea is to avoid using AI "black-box" training: every classification decision can be traced back to measurable physical properties of the cell and a deterministi training method.
+
+### 1. Segmentation & Feature Extraction (`Macros/RBC_finder.ijm`)
+A single macro serves all three stages of the lifecycle (**Training**, **Testing**, and **Production**). When pointed to an input folder, the macro automatically inspects its contents: if both `Dataset/` and `Label/` subdirectories are found (or if a label directory is supplied), it runs in supervised validation mode (for testing); otherwise, it switches seamlessly to production mode (for real diagnosis).
+
+For each RGB image, the macro performs:
+1. **Green-channel extraction and flat-field illumination correction** using a rolling-ball background estimate ($r = 50\text{ px}$), normalizing background intensity to $\sim 200$.
+2. **Otsu thresholding and hole filling** to recover the central pallor of erythrocytes without morphological opening (which would erode thin morphological signatures such as teardrop tails).
+3. **Selective watershed separation**, triggered exclusively on cell clumps whose area exceeds $1.5\times$ the per-image median cell area, preserving isolated abnormal morphologies.
+4. **Geometric filtering and optical artifact masking**, rejecting debris or unsplit clusters outside $[0.15,\, 3.0]\times$ the median area, flagging boundary-truncated cells, and optionally intersecting detections with `fiber_mask.png`.
+5. **Extraction of 30 quantitative descriptors** per cell, covering size (`Area`, `Perimeter`, `EquivDiam`, `Feret`, `MinFeret`), shape (`Formfactor`, `Roundness`, `AspectRatio`, `Convexity`, `Solidity`, `Compactness`), grayscale intensity and texture (`Mean`, `StdDev`, `Skew`, `Roughness`, `Uniformity`, `Entropy`, `CenterRatio`), and scale/rotation-invariant **Fourier contour descriptors** (`FDdev`, `FDp2..8`, `FDm1..8`).
+
+### 2. Classification Engine (`analysis/train/` & `analysis/test/RBC_categorizer.py`)
+The classifier models the 12 valid morphological classes of Chula-RBC-12 (excluding class `10: Uncategorised`, which has no coherent morphological archetype). Features are standardized against training-set statistics and combined via a linear scoring function passed through a Softmax layer.
+
+During training (`analysis/train/regressione_logistica.py`), weights are learned by minimizing $L_2$-regularized cross-entropy with **equal class weighting ($1/12$ per class)**. Equal weighting prevents the dominant `Normal` population from overwhelming rare pathological morphologies. At inference time (`analysis/test/RBC_categorizer.py`), cells whose maximum Softmax probability falls below the calibrated confidence threshold (`soglia_ignota`) are conservatively assigned to an **Unknown (`-1`)** category rather than forced into an unreliable diagnosis.
+
+Like the ImageJ macro, `RBC_categorizer.py` is dual-mode: it always exports the autonomous per-cell predictions (`predizioni_cellule.csv`) and sample composition (`riepilogo_campione.csv`), and automatically executes full ground-truth benchmarking whenever `labels.csv` is present.
+
+---
+
+## Repository Structure
+
+All intermediate feature tables and final validation artifacts are versioned in the repository so that the analysis and figures can be inspected or regenerated without downloading the raw 180 MB Chula-RBC-12 imagery. Heavy image directories (`Original Dataset/`, `split/*/Dataset/`, and `results/*/qc/`) are excluded via `.gitignore`.
+
+```text
+RedBloodCells-categorizer/
+├── README.md                              # Project overview, methodology, and validation summary
+├── requirements.txt                       # Python dependencies (numpy, pandas, matplotlib, scipy, pillow)
+├── split_dataset.py                       # Stratified block-wise train/test splitter (75% / 25%)
+├── VERSIONI.md                            # Development changelog across project iterations
+├── documentation/                         # Detailed methodology notes, exclusion criteria, and descriptor specs
 ├── Macros/
-│   ├── rbc_training.ijm      macro ImageJ di training: segmentazione, etichette, descrittori, scarti
-│   ├── fiber_mask.png        maschera del "bastoncino", lo sporco fisso sull'ottica (immagini 1–49)
-│   ├── make_fiber_mask.py    come è stata ottenuta la maschera (non serve lanciarlo)
-│   ├── macro_segmentation.txt  macro di partenza del corso, tenuta solo come riferimento
-│   └── README.md             cosa fa la macro, passo per passo
-├── analisi/                  dai descrittori ai gruppi, in due modi (vedi analisi/README.md)
-│   ├── README.md             confronto tra i due metodi
-│   ├── range/                metodo dei range: script, METODO.md, risultati_training/
-│   └── logistica/            regressione logistica: script, METODO.md, risultati_training/
-├── results/
-│   ├── README.md             come leggere i file dei risultati
-│   ├── train/                risultati della macro sulle immagini di training
-│   ├── test/                 risultati sulle immagini di test
-│   └── Old results/          risultati delle versioni precedenti, solo in locale (esclusa da GitHub)
-└── roadmap/
-    ├── Piano_di_lavoro.md    obiettivi, fasi e prossimi passi
-    ├── Criteri_di_esclusione.md   perché si scartano alcune cellule, nel training e nel test
-    └── Descrittori_globuli_rossi.md   descrittori scelti e valori attesi per classe
+│   ├── RBC_finder.ijm                     # Unified ImageJ/Fiji macro (Training / Testing / Production)
+│   ├── make_fiber_mask.py                 # Median-stack generator for fixed optical artifact masks
+│   ├── fiber_mask.png                     # Pre-computed optical fiber mask for Chula images 1–49
+│   └── README.md                          # Technical walkthrough of the segmentation pipeline
+├── analysis/
+│   ├── train/
+│   │   ├── regressione_logistica.py       # Multinomial logistic regression training script (NumPy/Adam)
+│   │   ├── METODO.md                      # Mathematical formulation of the linear classifier
+│   │   └── results/
+│   │       └── modello_logistico.json     # Trained weights, standardization stats, and confidence threshold
+│   └── test/
+│       ├── RBC_categorizer.py             # Dual-mode inference & ground-truth validation script
+│       ├── RBC_test.py                    # Post-testing statistical suite & 10 ROOT-inspired diagnostic plots
+│       └── results/
+│           ├── risultati_per_etichetta.csv # Label-by-label validation outcomes on SD#2
+│           ├── predizioni_cellule.csv     # Autonomous per-cell predictions
+│           ├── riepilogo_campione.csv     # Sample-level morphological distribution
+│           └── grafici/                   # All 10 validation figures + riepilogo_metriche_test.csv
+└── results/
+    ├── train/                             # Extracted descriptors & discard reports for SD#1 (449 images)
+    └── test/                              # Extracted descriptors & labels for SD#2 (172 images)
 ```
 
-## Cosa serve
+---
 
-- **Python 3**, senza librerie esterne. Su Mac, se `python3` non c'è, il Terminale propone di installare gli strumenti per sviluppatori.
-- **ImageJ** o **Fiji** aggiornato (Help > Update ImageJ).
-- Per gli script di `analisi/`: le librerie Python `pandas`, `numpy` e `matplotlib` (`pip install pandas numpy matplotlib`).
-- Solo per rifare la maschera del bastoncino, cosa che non serve: anche `scipy` e `Pillow`.
-- Il **dataset Chula-RBC-12** (circa 180 MB), che non è nel repository.
+## Validation Protocol & Testing Results (SD#2)
 
-## Installazione
+### Dataset Partitioning
+To ensure enough training material and not-trained-on testing material, `split_dataset.py` divide the 621 annotated images of Chula-RBC-12 between the training set (**SD#1**, 449 images, ~75%) or the held-out test set (**SD#2**, 172 images, ~25%), balancing all 12 morphological classes simultaneously (each class lies between 73% and 76% in training).
 
-### 1. Scaricare il progetto
+### Testing Performance
+Post-testing analysis is performed by `analysis/test/RBC_test.py`, which computes per-class **Purity**, **Algorithm Efficiency**, **Method Efficiency** and **Yield Ratio**, together with $1\sigma$ Wilson binomial uncertainties.
 
-```
-git clone https://github.com/Tommygriso/Imaging_RedBloodCells.git
-```
+Out of **5,566** annotated points in SD#2, **319** are excluded by geometric/domain rules (edge-truncated cells, optical fiber overlap, or class `10: Uncategorised`), leaving **5,247** valid ground-truth RBCs:
 
-(oppure, su GitHub, **Code > Download ZIP**).
+- **Segmentation recovery:** **5,200 / 5,247 (99.1%)** valid cells are cleanly isolated and passed to the classifier. Segmentation losses are minimal (**0.4%** not found; **0.5%** merged), confirming that the bottleneck lies in linear class separability rather than cell detection.
+- **Accuracy on classified cells** (excluding the **16.0%** rejected as `Unknown`): **68.88%** (`3,002 / 4,358`).
+- **Accuracy on evaluated cells** (including `Unknown`): **57.73%** (`3,002 / 5,200`).
+- **End-to-end pipeline efficiency on SD#2:** **57.21%** (`3,002 / 5,247`).
+- **Macro-averaged metrics across all 12 classes:** Purity **65.21%**, Algorithm Efficiency **65.22%**, Method Efficiency **64.69%**.
 
-### 2. Aggiungere il dataset
+| Class | Purity [%] | Alg. Efficiency [%] | Method Efficiency [%] | Yield Ratio (Met.) | Primary Confusion ($N$) |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **0 – Normal** | 87.2 ± 1.2 | 45.1 ± 1.3 | 44.8 ± 1.3 | 0.51 | Stomatocyte (148) |
+| **1 – Macrocyte** | 58.0 ± 3.0 | 91.0 ± 2.2 | 91.0 ± 2.2 | 1.57 | Stomatocyte (5) |
+| **2 – Microcyte** | 35.1 ± 3.2 | 69.6 ± 4.3 | 69.6 ± 4.3 | 1.98 | Normal (5) |
+| **3 – Spherocyte** | 89.9 ± 1.2 | 68.1 ± 1.6 | 67.7 ± 1.6 | 0.75 | Normal (46) |
+| **4 – Target cell** | 73.5 ± 2.4 | 39.9 ± 1.9 | 39.0 ± 1.9 | 0.53 | Stomatocyte (173) |
+| **5 – Stomatocyte** | 43.8 ± 2.0 | 60.1 ± 2.3 | 60.1 ± 2.3 | 1.37 | Hypochromia (36) |
+| **6 – Ovalocyte** | 70.2 ± 2.1 | 69.1 ± 2.1 | 68.9 ± 2.1 | 0.98 | Elliptocyte (58) |
+| **7 – Teardrop** | 61.7 ± 5.0 | 77.3 ± 4.8 | 77.3 ± 4.8 | 1.25 | Schistocyte (4) |
+| **8 – Burr cell** | 62.4 ± 3.4 | 67.7 ± 3.4 | 67.7 ± 3.4 | 1.08 | Spherocyte (8) |
+| **9 – Schistocyte** | 68.2 ± 3.1 | 70.7 ± 3.1 | 67.9 ± 3.1 | 1.00 | Microcyte (15) |
+| **11 – Hypochromia** | 58.8 ± 3.0 | 61.7 ± 3.1 | 60.0 ± 3.1 | 1.02 | Stomatocyte (15) |
+| **12 – Elliptocyte** | 73.6 ± 2.8 | 62.2 ± 2.9 | 62.2 ± 2.9 | 0.84 | Ovalocyte (85) |
 
-Scaricare il dataset da <https://github.com/Chula-PIC-Lab/Chula-RBC-12-Dataset> (**Code > Download ZIP**), estrarlo e mettere la cartella estratta **dentro la cartella del progetto**. La posizione consigliata è:
+---
 
-```
-Original Dataset/Chula-RBC-12-Dataset-main/
-├── Dataset/    738 immagini .jpg
-└── Label/      un file .txt per immagine
-```
+### Diagnostic Visualizations & Discussion
 
-Il nome `Original Dataset` non è richiesto dallo script, ma è quello escluso dal `.gitignore`: con un altro nome il dataset (180 MB) finirebbe su GitHub al primo `git add`. Lo script trova da solo qualsiasi cartella che contenga `Dataset/` e `Label/`, purché stia dentro la cartella del progetto (fino a tre livelli sotto lo script) e ce ne sia una sola. Se il dataset è altrove, si indica con `--dataset`.
+The suite in `analysis/test/RBC_test.py` produces 10 figures stored under `analysis/test/results/grafici/`. The key diagnostic findings are summarized below.
 
-### 3. Dividere le immagini in training e test
+#### Migration Matrices & Unlabelled Control Rows
+<!-- Insert: analysis/test/results/grafici/1_matrice_migrazione_conteggi.png -->
+![Absolute Migration Matrix on SD#2](analysis/test/results/grafici/1_matrice_migrazione_conteggi.png)
+*Figure 1 — Absolute count migration matrix on SD#2 (logarithmic color scale). The main 12 × 15 block maps ground-truth hematologist labels against predicted classes and non-classified outcomes (`Ignota`, `Non trov.`, `Unita`). The detached upper diagnostic block tracks two non-verifiable control populations excluded from performance metrics: explicitly uncategorizable labels (`10:Inclassificabile`) and valid segmented cells lacking hematologist annotations (`Senza Label`), highlighting how the tool behaves under real-world blind conditions.*
 
-```
-python3 split_dataset.py
-```
+<!-- Insert: analysis/test/results/grafici/2_matrice_migrazione_percentuale.png -->
+![Row-Normalized Migration Matrix on SD#2](analysis/test/results/grafici/2_matrice_migrazione_percentuale.png)
+*Figure 2 — Row-normalized migration matrix [%]. Diagonal entries correspond directly to per-class Method Efficiency, allowing direct comparison between abundant classes (e.g., Normal) and rare morphologies (e.g., Teardrop, Microcyte).*
 
-Su Windows, nel Prompt dei comandi o in PowerShell: `py split_dataset.py` (oppure `python split_dataset.py`).
+#### Performance Breakdown, Yield Bias & Morphological Interpretability
+<!-- Insert: analysis/test/results/grafici/3_performance_purezza_efficienze.png -->
+![Purity and Efficiencies per Class](analysis/test/results/grafici/3_performance_purezza_efficienze.png)
+*Figure 3 — Per-class Purity, Algorithm Efficiency, and Method Efficiency with $1\sigma$ Wilson binomial error bars. The near-identity between the center and right panels demonstrates that segmentation losses from `RBC_finder.ijm` are negligible across all 12 classes.*
 
-Lo script si può lanciare da qualunque cartella del Terminale, indicando il suo percorso (su Mac si scrive `python3 ` e si trascina il file nella finestra). Cerca il dataset e crea la cartella `split/` accanto a sé, non nella cartella da cui viene lanciato.
+<!-- Insert: analysis/test/results/grafici/5_yield_ratio_classi.png -->
+![Class Yield Ratio on SD#2](analysis/test/results/grafici/5_yield_ratio_classi.png)
+*Figure 4 — Yield Ratio ($N_{\text{pred}} / N_{\text{true}}$) per class. Equal class weighting ($1/12$) during training tightens the decision boundary of `Normal` cells (Yield = 0.51, Purity = 87.2%), routing borderline normocytes into `Unknown` or `Stomatocyte` while over-estimating rare classes such as `Microcyte` (1.98) and `Macrocyte` (1.57).*
 
-In pochi secondi stampa il percorso del dataset usato e una tabella con le cellule di ogni classe nel training e nel test.
+<!-- Insert: analysis/test/results/grafici/6_motivi_errore_classi.png -->
+![Error Cause Decomposition](analysis/test/results/grafici/6_motivi_errore_classi.png)
+*Figure 5 — Stacked decomposition of missed detections ($100\% - \text{Method Efficiency}$). For `Normal` cells, the dominant loss is conservative rejection into `Unknown` (gray) rather than misclassification; conversely, for `Target` and `Elliptocyte` cells, errors stem from structured morphological overlap with `Stomatocyte` and `Ovalocyte`, respectively.*
 
-**Come divide le immagini:**
+<!-- Insert: analysis/test/results/grafici/10_descrittori_confusioni.png -->
+![Descriptor Contributions to Top-1 Confusions](analysis/test/results/grafici/10_descrittori_confusioni.png)
+*Figure 6 — Linear interpretability of the top-1 confusion for each class: top-5 descriptor families (Spearman $|\rho| \ge 0.9$ grouped) driving misclassified test cells away from their training-set prototype toward the competing class.*
 
-1. Usa solo le immagini con un file di etichette non vuoto (621 su 738; le altre 117 sono scartate).
-2. Raggruppa le immagini in **blocchi di 5 consecutive** (1–5, 6–10, …): immagini vicine vengono quasi sempre dallo stesso vetrino, e così uno stesso vetrino non finisce sia nel training sia nel test. Un blocco va tutto da una parte.
-3. Cerca la divisione in cui **ogni classe** ha circa il **75% delle sue cellule nel training** e il 25% nel test. Parte da divisioni casuali e sposta un blocco alla volta finché le percentuali migliorano; ogni classe pesa allo stesso modo, così anche le classi rare contano.
-4. **Copia** (non sposta) immagini ed etichette in `split/train` e `split/test`. Il dataset originale non viene toccato.
+**Key Takeaways:**
+- **Strong morphological discriminators:** Classes with distinctive size or contour signatures achieve strong standalone performance, including `Macrocyte` (91.0% efficiency), `Spherocyte` (89.9% purity), `Teardrop` (77.3% efficiency), and `Schistocyte` (70.7% algorithm efficiency).
+- **Physically coherent confusions:** The dominant misclassifications occur between morphologically continuous or topologically similar phenotypes—most notably `Elliptocyte` $\leftrightarrow$ `Ovalocyte` (continuous elongation along `AspectRatio`) and `Target`/`Normal` $\rightarrow$ `Stomatocyte` (variations in central pallor `CenterRatio` and internal texture that are challenging to separate with a strictly linear hyperplane).
+- **Dataset selection bias & blind-mode robustness:** In the detached upper control rows of Figure 1, **23.8%** (`10/42`) of `10:Inclassificabile` cells and roughly **25%** (`1,961` cells) of unlabelled segmented objects are intercepted by the `Unknown` threshold—substantially above the 16.0% rejection rate observed on cleanly annotated cells. This confirms that the confidence filter actively shields downstream clinical counts from ambiguous or atypical objects not curated by the dataset annotators.
 
-Con il seme predefinito (42) la divisione è sempre la stessa: 449 immagini di training e 172 di test, con ogni classe tra il 73% e il 76% nel training. Lo script scrive anche `split/split.csv` (per ogni immagine: training o test) e `split/report.txt` (la tabella delle percentuali).
+---
 
-**Opzioni:**
+## References & Acknowledgments
 
-| Opzione | Default | Significato |
-| --- | --- | --- |
-| `--dataset "percorso"` | ricerca automatica | cartella che contiene `Dataset/` e `Label/` |
-| `--out "percorso"` | `split/` accanto allo script | cartella di uscita |
-| `--train 0.75` | 0.75 | frazione di cellule nel training |
-| `--block 5` | 5 | immagini consecutive per blocco |
-| `--seed 42` | 42 | seme casuale: stesso seme, stessa divisione |
-| `--dry-run` | – | calcola e stampa la divisione senza copiare nulla |
+### Dataset & Literature
+- **Chula-RBC-12 Dataset:** Oxidation in Red Cell Disorders Research Unit & The Perceptual Intelligent Computing Lab (PIC Lab), Chulalongkorn University (2021). *Chula-RBC-12-Dataset* (Version v1.1, MIT License). Available at [GitHub](https://github.com/Chula-PIC-Lab/Chula-RBC-12-Dataset) and Zenodo: [doi:10.5281/zenodo.5656057](https://doi.org/10.5281/zenodo.5656057).
+- **Reference Paper:** Naruenatthanaset, K., Chalidabhongse, T. H., Palasuwan, D., Anantrasirichai, N., & Palasuwan, A. (2021). *Red Blood Cell Segmentation with Overlapping Cell Separation and Classification on Imbalanced Dataset*. arXiv preprint [arXiv:2012.01321](https://arxiv.org/abs/2012.01321).
 
-Se esiste già una cartella `split/` con dentro `train` e `test`, lo script si ferma senza sovrascrivere: per rifare la divisione, cancellatela (oppure usate `--out` con un'altra cartella).
+### Software & Image Processing Platforms
+In accordance with the official ImageJ/Fiji citation guidelines, this project acknowledges the following platforms:
+- **Fiji:** Schindelin, J., Arganda-Carreras, I., Frise, E., Kaynig, V., Longair, M., Pietzsch, T., Preibisch, S., Rueden, C., Saalfeld, S., Schmid, B., Tinevez, J.-Y., White, D. J., Hartenstein, V., Eliceiri, K., Tomancak, P., & Cardona, A. (2012). *Fiji: an open-source platform for biological-image analysis*. Nature Methods, 9(7), 676–682. [doi:10.1038/nmeth.2019](https://doi.org/10.1038/nmeth.2019).
 
-## Far girare la macro di training
+### Original Project Repository
+- University of Bologna (UniBo) Image Processing 2026–2027 group repository: [https://github.com/Tommygriso/Imaging_RedBloodCells.git](https://github.com/Tommygriso/Imaging_RedBloodCells.git).
 
-1. In Fiji (o ImageJ) scegliere **Plugins › Macros › Run…** e selezionare `Macros/rbc_training.ijm`. Lanciata così, la macro trova da sola `Macros/fiber_mask.png`; se invece la si apre nell'editor e la si lancia da lì, può chiedere dove si trova la maschera: basta selezionarla nella cartella `Macros`.
-2. Scegliere, nell'ordine, le tre cartelle:
-    1. immagini: `split/train/Dataset`
-    2. etichette: `split/train/Label`
-    3. risultati: `results/train`, vuota (i file vecchi vanno spostati in `results/Old results/`)
-3. Per 449 immagini serve circa mezz'ora. Il file `results/train/summary.csv` si aggiorna dopo ogni immagine, quindi mostra a che punto è; alla fine la finestra *Log* scrive "Fatto: 449 immagini…". Per fermarla: cliccare sulla finestra principale di Fiji e premere **Esc**.
-
-Cosa si ottiene, in breve:
-
-- `cells_good.csv`: le cellule da usare per studiare i descrittori, una riga per cellula con la classe di Chula (colonna `class`) e tutti i descrittori;
-- `cells_discarded.csv`: le cellule scartate, con il motivo (colonna `motivo`); `cells_all.csv` le contiene tutte;
-- `riepilogo_scarti.txt`: quante cellule si scartano e perché, in totale e per gruppo;
-- `qc/`: le immagini con i contorni colorati per motivo, per controllare a occhio.
-
-Dettagli sulla macro in `Macros/README.md`, sui file prodotti in `results/README.md`.
-
-### Prossimi passi
-
-Con `results/train/cells_good.csv` si costruiscono le regole per riconoscere i gruppi, in due modi a confronto: vedi `analisi/README.md`. Poi la macro di test e l'applicazione delle regole al test: vedi `roadmap/Piano_di_lavoro.md`.
-
-## Classi di Chula-RBC-12
-
-| Classe | Tipo | Classe | Tipo |
-| --- | --- | --- | --- |
-| 0 | Normale | 7 | Dacriocita (teardrop) |
-| 1 | Macrocita | 8 | Burr cell |
-| 2 | Microcita | 9 | Schistocita |
-| 3 | Sferocita | 10 | Non categorizzata (esclusa dall'analisi) |
-| 4 | Cellula a bersaglio | 11 | Ipocromia |
-| 5 | Stomatocita | 12 | Ellittocita |
-| 6 | Ovalocita | | |
-
-## Riferimenti
-
-- Dataset: Chula-RBC-12, Chula PIC Lab, licenza MIT – <https://github.com/Chula-PIC-Lab/Chula-RBC-12-Dataset>
-- K. Naruenatthanaset, T. H. Chalidabhongse, D. Palasuwan, N. Anantrasirichai, A. Palasuwan, *Red Blood Cell Segmentation with Overlapping Cell Separation and Classification on Imbalanced Dataset*, 2021, arXiv:2012.01321 – <https://arxiv.org/abs/2012.01321>
+### AI-Assisted Development Disclosure
+During the development and refactoring of this project, **Claude (Anthropic)** and **Gemini (Google)** were used as technical coding assistants to help translate our methodological ideas into clean, maintainable ImageJ macro and Python implementations and structure repository documentation. All segmentation strategies, experimental validations and analytical interpretations remain the responsibility of the authors.
