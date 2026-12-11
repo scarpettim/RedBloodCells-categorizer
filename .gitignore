@@ -8,3 +8,4 @@ venv/
 *.JPG
 Original Dataset (Chula 2021)/
 split/*/Label/
+split/
